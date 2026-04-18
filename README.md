@@ -49,7 +49,7 @@ agent-gateway/
   scripts/
     up.sh
     down.sh
-  tunnels.conf.example
+  tunnels.conf
   README.md
   .env.example
 ```
@@ -114,11 +114,7 @@ CLOUDFLARE_API_TOKEN=your-real-cloudflare-token
 GROQ_API_KEY=your-real-groq-key
 ```
 
-3. If you need local tunnels for cluster-internal APIs, copy the tunnel config and adjust it if needed:
-
-```bash
-cp tunnels.conf.example tunnels.conf
-```
+3. Adjust `tunnels.conf` if you need local tunnels for cluster-internal APIs.
 
 4. Start tunnels and Kong together:
 
@@ -152,7 +148,7 @@ View logs:
 docker compose logs -f kong
 ```
 
-The bundled `tunnels.conf.example` opens these local forwards through `hertzner`:
+The bundled `tunnels.conf` defines one tunnel per service:
 
 - `http://localhost:5678` -> `n8n`
 - `http://localhost:8081` -> `NocoDB`
@@ -194,7 +190,7 @@ curl http://localhost:8000/nocodb/api/v1/db/meta/projects
 With a valid `AUTHENTIK_TOKEN`:
 
 ```bash
-curl http://localhost:8000/authentik/users/
+curl http://localhost:8000/authentik/core/users/me/
 ```
 
 ## How To Test The Groq Route
@@ -277,14 +273,24 @@ That means:
 - real values come from `.env` at container startup
 - the rendered config exists only inside the container filesystem
 - `localhost`, `127.0.0.1`, and `[::1]` upstream URLs are rewritten automatically to `host.docker.internal` inside the container so host-local services keep working without Docker-specific URLs in `.env`
-- missing non-URL secrets render as empty strings so Kong can still boot while you add services incrementally
+- missing secrets fall back to explicit placeholder values so Kong can still boot while you add services incrementally
 
 ## Tunnel Config
 
-The helper scripts load `tunnels.conf` if present, otherwise `tunnels.conf.example`.
+The helper scripts load `tunnels.conf`.
 
-Config keys:
+Each non-comment line defines one tunnel:
 
-- `SSH_TUNNEL_TARGET`: SSH host to connect to
-- `SSH_TUNNEL_CONTROL_SOCKET`: control socket used to manage the shared SSH session
-- `SSH_TUNNEL_FORWARDS`: space-separated `LOCAL_PORT:REMOTE_HOST:REMOTE_PORT` forwards
+```text
+service ssh_target local_port remote_host remote_port
+```
+
+Example:
+
+```text
+# service ssh_target local_port remote_host remote_port
+n8n hertzner 5678 10.43.97.121 80
+nocodb hertzner 8081 10.43.18.105 8080
+```
+
+That gives you a clean place to add services one by one without editing shell logic.

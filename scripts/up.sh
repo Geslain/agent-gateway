@@ -2,35 +2,52 @@
 set -eu
 
 ROOT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-DEFAULT_CONFIG="$ROOT_DIR/tunnels.conf.example"
 CONFIG_FILE="${AGENT_GATEWAY_TUNNELS_FILE:-$ROOT_DIR/tunnels.conf}"
+SOCKET_DIR="${AGENT_GATEWAY_TUNNEL_SOCKET_DIR:-/tmp/agent-gateway-tunnels}"
 
-if [ -f "$CONFIG_FILE" ]; then
-  # shellcheck disable=SC1090
-  . "$CONFIG_FILE"
-elif [ -f "$DEFAULT_CONFIG" ]; then
-  # shellcheck disable=SC1090
-  . "$DEFAULT_CONFIG"
-fi
+mkdir -p "$SOCKET_DIR"
+
+start_tunnel() {
+  service_name=$1
+  ssh_target=$2
+  local_port=$3
+  remote_host=$4
+  remote_port=$5
+  socket_path="$SOCKET_DIR/$service_name.sock"
+
+  if ssh -S "$socket_path" -O check "$ssh_target" >/dev/null 2>&1; then
+    echo "Tunnel already running for $service_name"
+    return
+  fi
+
+  echo "Starting tunnel for $service_name on localhost:$local_port"
+  ssh \
+    -fN \
+    -M \
+    -S "$socket_path" \
+    -o ExitOnForwardFailure=yes \
+    -L "$local_port:$remote_host:$remote_port" \
+    "$ssh_target"
+}
 
 start_tunnels() {
-  if [ -z "${SSH_TUNNEL_TARGET:-}" ] || [ -z "${SSH_TUNNEL_FORWARDS:-}" ]; then
+  if [ ! -f "$CONFIG_FILE" ]; then
     return
   fi
+  while IFS=' ' read -r service_name ssh_target local_port remote_host remote_port; do
+    case "${service_name:-}" in
+      "" | \#*)
+        continue
+        ;;
+    esac
 
-  if ssh -S "$SSH_TUNNEL_CONTROL_SOCKET" -O check "$SSH_TUNNEL_TARGET" >/dev/null 2>&1; then
-    echo "SSH tunnels already running"
-    return
-  fi
+    if [ -z "${ssh_target:-}" ] || [ -z "${local_port:-}" ] || [ -z "${remote_host:-}" ] || [ -z "${remote_port:-}" ]; then
+      echo "Invalid tunnel config line for service '$service_name'" >&2
+      exit 1
+    fi
 
-  set -- -fN -M -S "$SSH_TUNNEL_CONTROL_SOCKET" -o ExitOnForwardFailure=yes
-  for forward in $SSH_TUNNEL_FORWARDS; do
-    set -- "$@" -L "$forward"
-  done
-  set -- "$@" "$SSH_TUNNEL_TARGET"
-
-  echo "Starting SSH tunnels via $SSH_TUNNEL_TARGET"
-  ssh "$@"
+    start_tunnel "$service_name" "$ssh_target" "$local_port" "$remote_host" "$remote_port"
+  done < "$CONFIG_FILE"
 }
 
 start_tunnels
