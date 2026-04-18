@@ -21,7 +21,7 @@ services:
     plugins:
       - name: request-transformer
         config:
-          replace:
+          add:
             headers:
               - X-N8N-API-KEY:${N8N_API_KEY}
 
@@ -44,6 +44,6 @@ services:
     plugins:
       - name: request-transformer
         config:
-          replace:
+          add:
             headers:
               - Authorization:Bearer ${GITHUB_TOKEN}

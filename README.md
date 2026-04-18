@@ -43,7 +43,9 @@ Request flow:
 agent-gateway/
   docker-compose.yml
   kong/
-    kong.yml
+    kong.yml.template
+    docker-entrypoint-wrapper.sh
+    render-template.lua
   README.md
   .env.example
 ```
@@ -172,7 +174,7 @@ curl "http://localhost:8000/github/repos/octocat/Hello-World"
 
 ## Security Notes
 
-- Secrets are not stored in `kong/kong.yml`
+- Secrets are not stored in `kong/kong.yml.template`
 - Agents call only local gateway URLs
 - Auth headers are injected by Kong, not by the agent
 - Response payloads are not rewritten by the gateway
@@ -187,7 +189,7 @@ Kong is configured with standard container access/error logs. That keeps request
 To add another upstream API:
 
 1. Add any required secret or base URL variable to `.env.example`
-2. Add a new `service` entry in `kong/kong.yml`
+2. Add a new `service` entry in `kong/kong.yml.template`
 3. Add a `route` with a local prefix such as `/stripe` or `/openai`
 4. Add a `request-transformer` plugin that injects the upstream auth header
 5. Restart Kong with `docker compose up -d`
@@ -230,3 +232,14 @@ Examples:
 - Keep the real `.env` file local and out of version control
 - Do not print tokens in shell history or scripts
 - Do not pass auth headers from the agent side unless a specific upstream requires an additional non-secret header
+
+## Runtime Template Rendering
+
+Kong does not interpolate `${VAR}` inside the DB-less declarative file automatically. This project renders `kong/kong.yml.template` into `/tmp/kong.yml` inside the container just before Kong starts.
+
+That means:
+
+- the repository keeps only the generic template
+- real values come from `.env` at container startup
+- the rendered config exists only inside the container filesystem
+- `localhost`, `127.0.0.1`, and `[::1]` upstream URLs are rewritten automatically to `host.docker.internal` inside the container so host-local services keep working without Docker-specific URLs in `.env`
