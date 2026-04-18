@@ -49,7 +49,7 @@ agent-gateway/
   scripts/
     up.sh
     down.sh
-  tunnels.conf
+  tunnels.conf.example
   README.md
   .env.example
 ```
@@ -114,7 +114,11 @@ CLOUDFLARE_API_TOKEN=your-real-cloudflare-token
 GROQ_API_KEY=your-real-groq-key
 ```
 
-3. Adjust `tunnels.conf` if you need local tunnels for cluster-internal APIs.
+3. Copy and adjust the local tunnel config if you need tunnels for cluster-internal APIs:
+
+```bash
+cp tunnels.conf.example tunnels.conf
+```
 
 4. Start tunnels and Kong together:
 
@@ -148,7 +152,7 @@ View logs:
 docker compose logs -f kong
 ```
 
-The bundled `tunnels.conf` defines one tunnel per service:
+Your local `tunnels.conf` defines one tunnel per service:
 
 - `http://localhost:5678` -> `n8n`
 - `http://localhost:8081` -> `NocoDB`
@@ -277,7 +281,7 @@ That means:
 
 ## Tunnel Config
 
-The helper scripts load `tunnels.conf`.
+The helper scripts load `tunnels.conf`. This file is ignored by Git because it can contain private network topology. Keep only `tunnels.conf.example` in the repository.
 
 Each non-comment line defines one tunnel:
 
@@ -289,8 +293,8 @@ Example:
 
 ```text
 # service ssh_target local_port remote_host remote_port
-n8n hertzner 5678 10.43.97.121 80
-nocodb hertzner 8081 10.43.18.105 8080
+n8n your-ssh-host 5678 10.0.0.10 80
+nocodb your-ssh-host 8081 10.0.0.11 8080
 ```
 
 That gives you a clean place to add services one by one without editing shell logic.
