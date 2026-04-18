@@ -25,12 +25,12 @@ services:
             headers:
               - X-N8N-API-KEY:${N8N_API_KEY}
 
-  - name: github
-    url: https://api.github.com
+  - name: cloudflare
+    url: https://api.cloudflare.com/client/v4
     routes:
-      - name: github-route
+      - name: cloudflare-route
         paths:
-          - /github
+          - /cloudflare
         strip_path: true
         preserve_host: false
         methods:
@@ -46,4 +46,73 @@ services:
         config:
           add:
             headers:
-              - Authorization:Bearer ${GITHUB_TOKEN}
+              - Authorization:Bearer ${CLOUDFLARE_API_TOKEN}
+
+  - name: authentik
+    url: ${AUTHENTIK_BASE_URL}
+    routes:
+      - name: authentik-route
+        paths:
+          - /authentik
+        strip_path: true
+        preserve_host: false
+        methods:
+          - GET
+          - POST
+          - PUT
+          - PATCH
+          - DELETE
+          - HEAD
+          - OPTIONS
+    plugins:
+      - name: request-transformer
+        config:
+          add:
+            headers:
+              - Authorization:Bearer ${AUTHENTIK_TOKEN}
+
+  - name: nocodb
+    url: ${NOCODB_BASE_URL}
+    routes:
+      - name: nocodb-route
+        paths:
+          - /nocodb
+        strip_path: true
+        preserve_host: false
+        methods:
+          - GET
+          - POST
+          - PUT
+          - PATCH
+          - DELETE
+          - HEAD
+          - OPTIONS
+    plugins:
+      - name: request-transformer
+        config:
+          add:
+            headers:
+              - xc-token:${NOCODB_API_TOKEN}
+
+  - name: groq
+    url: https://api.groq.com/openai/v1
+    routes:
+      - name: groq-route
+        paths:
+          - /groq
+        strip_path: true
+        preserve_host: false
+        methods:
+          - GET
+          - POST
+          - PUT
+          - PATCH
+          - DELETE
+          - HEAD
+          - OPTIONS
+    plugins:
+      - name: request-transformer
+        config:
+          add:
+            headers:
+              - Authorization:Bearer ${GROQ_API_KEY}

@@ -5,6 +5,17 @@ local input = assert(io.open(input_path, "rb"))
 local template = input:read("*a")
 input:close()
 
+local defaults = {
+  AUTHENTIK_BASE_URL = "https://auth.imacoder.fr/api/v3",
+  N8N_BASE_URL = "http://localhost:5678/api/v1",
+  NOCODB_BASE_URL = "http://localhost:8081",
+  CLOUDFLARE_API_TOKEN = "missing-cloudflare-api-token",
+  AUTHENTIK_TOKEN = "missing-authentik-token",
+  N8N_API_KEY = "missing-n8n-api-key",
+  NOCODB_API_TOKEN = "missing-nocodb-api-token",
+  GROQ_API_KEY = "missing-groq-api-key",
+}
+
 local missing = {}
 local seen_missing = {}
 
@@ -27,6 +38,10 @@ end
 
 local rendered = template:gsub("%${([A-Z0-9_]+)}", function(name)
   local value = os.getenv(name)
+  if value == nil or value == "" then
+    value = defaults[name]
+  end
+
   if value == nil then
     if not seen_missing[name] then
       seen_missing[name] = true
@@ -34,14 +49,20 @@ local rendered = template:gsub("%${([A-Z0-9_]+)}", function(name)
     end
     return ""
   end
-  return normalize_localhost_url(value)
+
+  if name:match("_BASE_URL$") then
+    return normalize_localhost_url(value)
+  end
+
+  return value
 end)
 
 if #missing > 0 then
   io.stderr:write(
-    "Missing required environment variables: " .. table.concat(missing, ", ") .. "\n"
+    "Warning: missing environment variables rendered as empty strings: "
+      .. table.concat(missing, ", ")
+      .. "\n"
   )
-  os.exit(1)
 end
 
 local output = assert(io.open(output_path, "wb"))

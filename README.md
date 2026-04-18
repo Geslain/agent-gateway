@@ -1,6 +1,6 @@
 # Agent Gateway
 
-`agent-gateway` is a local API gateway for AI agents. It lets agents call local URLs such as `http://localhost:8000/n8n/*` or `http://localhost:8000/github/*` while Kong injects the real authentication headers before forwarding to the upstream API.
+`agent-gateway` is a local API gateway for AI agents. It lets agents call local URLs such as `http://localhost:8000/n8n/*` or `http://localhost:8000/nocodb/*` while Kong injects the real authentication headers before forwarding to the upstream API.
 
 The goal is simple: agents should never need direct access to API keys in repository files or shell environments.
 
@@ -22,7 +22,7 @@ Agent (Cursor / Claude Code / Codex CLI)
 Examples:
 
 - `/n8n/*` proxies to `${N8N_BASE_URL}` and injects `X-N8N-API-KEY`
-- `/github/*` proxies to `https://api.github.com` and injects `Authorization: Bearer ...`
+- `/nocodb/*` proxies to `${NOCODB_BASE_URL}` and injects `xc-token`
 
 ## What This Solves
 
@@ -32,7 +32,7 @@ Request flow:
 
 1. An agent sends a request to `http://localhost:8000/<service>/...`
 2. Kong matches the route.
-3. Kong strips the local prefix such as `/n8n` or `/github`.
+3. Kong strips the local prefix such as `/n8n` or `/nocodb`.
 4. Kong forwards the request to the upstream API.
 5. Kong injects the service-specific auth header internally.
 6. The upstream response is returned unchanged.
@@ -46,11 +46,15 @@ agent-gateway/
     kong.yml.template
     docker-entrypoint-wrapper.sh
     render-template.lua
+  scripts/
+    up.sh
+    down.sh
+  tunnels.conf.example
   README.md
   .env.example
 ```
 
-## Supported Services In V1
+## Supported Services
 
 ### n8n
 
@@ -65,18 +69,29 @@ POST http://localhost:8000/n8n/workflows
 -> POST ${N8N_BASE_URL}/workflows
 ```
 
-### GitHub
+### Cloudflare
 
-- Local route: `http://localhost:8000/github/*`
-- Upstream: `https://api.github.com`
-- Injected header: `Authorization: Bearer ${GITHUB_TOKEN}`
+- Local route: `http://localhost:8000/cloudflare/*`
+- Upstream: `https://api.cloudflare.com/client/v4`
+- Injected header: `Authorization: Bearer ${CLOUDFLARE_API_TOKEN}`
 
-Example:
+### authentik
 
-```text
-GET http://localhost:8000/github/user
--> GET https://api.github.com/user
-```
+- Local route: `http://localhost:8000/authentik/*`
+- Upstream: `${AUTHENTIK_BASE_URL}`
+- Injected header: `Authorization: Bearer ${AUTHENTIK_TOKEN}`
+
+### NocoDB
+
+- Local route: `http://localhost:8000/nocodb/*`
+- Upstream: `${NOCODB_BASE_URL}`
+- Injected header: `xc-token: ${NOCODB_API_TOKEN}`
+
+### Groq
+
+- Local route: `http://localhost:8000/groq/*`
+- Upstream: `https://api.groq.com/openai/v1`
+- Injected header: `Authorization: Bearer ${GROQ_API_KEY}`
 
 ## Setup
 
@@ -89,18 +104,29 @@ cp .env.example .env
 2. Edit `.env` and set real values:
 
 ```dotenv
-N8N_BASE_URL=https://n8n.example.com/api/v1
+N8N_BASE_URL=http://localhost:5678/api/v1
 N8N_API_KEY=your-real-n8n-key
-GITHUB_TOKEN=your-real-github-token
+NOCODB_BASE_URL=http://localhost:8081
+NOCODB_API_TOKEN=your-real-nocodb-token
+AUTHENTIK_BASE_URL=https://auth.imacoder.fr/api/v3
+AUTHENTIK_TOKEN=your-real-authentik-token
+CLOUDFLARE_API_TOKEN=your-real-cloudflare-token
+GROQ_API_KEY=your-real-groq-key
 ```
 
-3. Start Kong:
+3. If you need local tunnels for cluster-internal APIs, copy the tunnel config and adjust it if needed:
 
 ```bash
-docker compose up -d
+cp tunnels.conf.example tunnels.conf
 ```
 
-4. Check that Kong is running:
+4. Start tunnels and Kong together:
+
+```bash
+./scripts/up.sh
+```
+
+5. Check that Kong is running:
 
 ```bash
 curl http://localhost:8001/status
@@ -108,16 +134,16 @@ curl http://localhost:8001/status
 
 ## How To Start The Gateway
 
-Run:
+Run everything:
 
 ```bash
-docker compose up -d
+./scripts/up.sh
 ```
 
-Stop:
+Stop everything:
 
 ```bash
-docker compose down
+./scripts/down.sh
 ```
 
 View logs:
@@ -125,6 +151,11 @@ View logs:
 ```bash
 docker compose logs -f kong
 ```
+
+The bundled `tunnels.conf.example` opens these local forwards through `hertzner`:
+
+- `http://localhost:5678` -> `n8n`
+- `http://localhost:8081` -> `NocoDB`
 
 ## How To Test The n8n Route
 
@@ -150,26 +181,28 @@ curl -X POST http://localhost:8000/n8n/workflows \
   -d '{"name":"example"}'
 ```
 
-## How To Test The GitHub Route
+## How To Test The NocoDB Route
 
-With a valid `GITHUB_TOKEN`:
+With the SSH tunnel running and a valid `NOCODB_API_TOKEN`:
 
 ```bash
-curl http://localhost:8000/github/user
+curl http://localhost:8000/nocodb/api/v1/db/meta/projects
 ```
 
-What should happen:
+## How To Test The authentik Route
 
-- Kong receives `/github/user`
-- Kong strips `/github`
-- Kong forwards to `https://api.github.com/user`
-- Kong injects `Authorization: Bearer ${GITHUB_TOKEN}`
-- The GitHub response is returned unchanged
-
-You can also call other GitHub endpoints through the same pattern:
+With a valid `AUTHENTIK_TOKEN`:
 
 ```bash
-curl "http://localhost:8000/github/repos/octocat/Hello-World"
+curl http://localhost:8000/authentik/users/
+```
+
+## How To Test The Groq Route
+
+With a valid `GROQ_API_KEY`:
+
+```bash
+curl http://localhost:8000/groq/models
 ```
 
 ## Security Notes
@@ -179,6 +212,7 @@ curl "http://localhost:8000/github/repos/octocat/Hello-World"
 - Auth headers are injected by Kong, not by the agent
 - Response payloads are not rewritten by the gateway
 - Request methods, query strings, and bodies pass through unchanged
+- The startup script can establish SSH tunnels before Kong starts
 
 ## Logging Notes
 
@@ -192,7 +226,7 @@ To add another upstream API:
 2. Add a new `service` entry in `kong/kong.yml.template`
 3. Add a `route` with a local prefix such as `/stripe` or `/openai`
 4. Add a `request-transformer` plugin that injects the upstream auth header
-5. Restart Kong with `docker compose up -d`
+5. Restart the stack with `./scripts/up.sh`
 
 Template:
 
@@ -243,3 +277,14 @@ That means:
 - real values come from `.env` at container startup
 - the rendered config exists only inside the container filesystem
 - `localhost`, `127.0.0.1`, and `[::1]` upstream URLs are rewritten automatically to `host.docker.internal` inside the container so host-local services keep working without Docker-specific URLs in `.env`
+- missing non-URL secrets render as empty strings so Kong can still boot while you add services incrementally
+
+## Tunnel Config
+
+The helper scripts load `tunnels.conf` if present, otherwise `tunnels.conf.example`.
+
+Config keys:
+
+- `SSH_TUNNEL_TARGET`: SSH host to connect to
+- `SSH_TUNNEL_CONTROL_SOCKET`: control socket used to manage the shared SSH session
+- `SSH_TUNNEL_FORWARDS`: space-separated `LOCAL_PORT:REMOTE_HOST:REMOTE_PORT` forwards
