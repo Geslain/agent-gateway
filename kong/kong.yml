@@ -1,0 +1,49 @@
+_format_version: "3.0"
+_transform: true
+
+services:
+  - name: n8n
+    url: ${N8N_BASE_URL}
+    routes:
+      - name: n8n-route
+        paths:
+          - /n8n
+        strip_path: true
+        preserve_host: false
+        methods:
+          - GET
+          - POST
+          - PUT
+          - PATCH
+          - DELETE
+          - HEAD
+          - OPTIONS
+    plugins:
+      - name: request-transformer
+        config:
+          replace:
+            headers:
+              - X-N8N-API-KEY:${N8N_API_KEY}
+
+  - name: github
+    url: https://api.github.com
+    routes:
+      - name: github-route
+        paths:
+          - /github
+        strip_path: true
+        preserve_host: false
+        methods:
+          - GET
+          - POST
+          - PUT
+          - PATCH
+          - DELETE
+          - HEAD
+          - OPTIONS
+    plugins:
+      - name: request-transformer
+        config:
+          replace:
+            headers:
+              - Authorization:Bearer ${GITHUB_TOKEN}

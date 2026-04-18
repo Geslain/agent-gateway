@@ -1,0 +1,232 @@
+# Agent Gateway
+
+`agent-gateway` is a local API gateway for AI agents. It lets agents call local URLs such as `http://localhost:8000/n8n/*` or `http://localhost:8000/github/*` while Kong injects the real authentication headers before forwarding to the upstream API.
+
+The goal is simple: agents should never need direct access to API keys in repository files or shell environments.
+
+## Architecture
+
+```text
+Agent (Cursor / Claude Code / Codex CLI)
+              |
+              v
+     http://localhost:8000/<service>/*
+              |
+              v
+        Kong Gateway (local, DB-less)
+              |
+              v
+         External upstream API
+```
+
+Examples:
+
+- `/n8n/*` proxies to `${N8N_BASE_URL}` and injects `X-N8N-API-KEY`
+- `/github/*` proxies to `https://api.github.com` and injects `Authorization: Bearer ...`
+
+## What This Solves
+
+Instead of putting secrets directly in project `.env` files that agents can read, you keep the real credentials in the runtime environment used by Kong. The agent only sees local gateway URLs.
+
+Request flow:
+
+1. An agent sends a request to `http://localhost:8000/<service>/...`
+2. Kong matches the route.
+3. Kong strips the local prefix such as `/n8n` or `/github`.
+4. Kong forwards the request to the upstream API.
+5. Kong injects the service-specific auth header internally.
+6. The upstream response is returned unchanged.
+
+## Project Structure
+
+```text
+agent-gateway/
+  docker-compose.yml
+  kong/
+    kong.yml
+  README.md
+  .env.example
+```
+
+## Supported Services In V1
+
+### n8n
+
+- Local route: `http://localhost:8000/n8n/*`
+- Upstream: `${N8N_BASE_URL}`
+- Injected header: `X-N8N-API-KEY: ${N8N_API_KEY}`
+
+Example:
+
+```text
+POST http://localhost:8000/n8n/workflows
+-> POST ${N8N_BASE_URL}/workflows
+```
+
+### GitHub
+
+- Local route: `http://localhost:8000/github/*`
+- Upstream: `https://api.github.com`
+- Injected header: `Authorization: Bearer ${GITHUB_TOKEN}`
+
+Example:
+
+```text
+GET http://localhost:8000/github/user
+-> GET https://api.github.com/user
+```
+
+## Setup
+
+1. Copy the example environment file:
+
+```bash
+cp .env.example .env
+```
+
+2. Edit `.env` and set real values:
+
+```dotenv
+N8N_BASE_URL=https://n8n.example.com/api/v1
+N8N_API_KEY=your-real-n8n-key
+GITHUB_TOKEN=your-real-github-token
+```
+
+3. Start Kong:
+
+```bash
+docker compose up -d
+```
+
+4. Check that Kong is running:
+
+```bash
+curl http://localhost:8001/status
+```
+
+## How To Start The Gateway
+
+Run:
+
+```bash
+docker compose up -d
+```
+
+Stop:
+
+```bash
+docker compose down
+```
+
+View logs:
+
+```bash
+docker compose logs -f kong
+```
+
+## How To Test The n8n Route
+
+If your `N8N_BASE_URL` is set correctly and the API key is valid:
+
+```bash
+curl http://localhost:8000/n8n/workflows
+```
+
+What should happen:
+
+- Kong receives `/n8n/workflows`
+- Kong strips `/n8n`
+- Kong forwards to `${N8N_BASE_URL}/workflows`
+- Kong injects `X-N8N-API-KEY`
+- The n8n response is returned to the caller
+
+You can also test a POST request transparently:
+
+```bash
+curl -X POST http://localhost:8000/n8n/workflows \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"example"}'
+```
+
+## How To Test The GitHub Route
+
+With a valid `GITHUB_TOKEN`:
+
+```bash
+curl http://localhost:8000/github/user
+```
+
+What should happen:
+
+- Kong receives `/github/user`
+- Kong strips `/github`
+- Kong forwards to `https://api.github.com/user`
+- Kong injects `Authorization: Bearer ${GITHUB_TOKEN}`
+- The GitHub response is returned unchanged
+
+You can also call other GitHub endpoints through the same pattern:
+
+```bash
+curl "http://localhost:8000/github/repos/octocat/Hello-World"
+```
+
+## Security Notes
+
+- Secrets are not stored in `kong/kong.yml`
+- Agents call only local gateway URLs
+- Auth headers are injected by Kong, not by the agent
+- Response payloads are not rewritten by the gateway
+- Request methods, query strings, and bodies pass through unchanged
+
+## Logging Notes
+
+Kong is configured with standard container access/error logs. That keeps request-body logging disabled and avoids placing secrets in repository files. Do not enable verbose request/response logging plugins unless you explicitly review their secret exposure risk.
+
+## Adding A New Service Later
+
+To add another upstream API:
+
+1. Add any required secret or base URL variable to `.env.example`
+2. Add a new `service` entry in `kong/kong.yml`
+3. Add a `route` with a local prefix such as `/stripe` or `/openai`
+4. Add a `request-transformer` plugin that injects the upstream auth header
+5. Restart Kong with `docker compose up -d`
+
+Template:
+
+```yaml
+- name: my-service
+  url: ${MY_SERVICE_BASE_URL}
+  routes:
+    - name: my-service-route
+      paths:
+        - /my-service
+      strip_path: true
+      preserve_host: false
+      methods:
+        - GET
+        - POST
+        - PUT
+        - PATCH
+        - DELETE
+        - HEAD
+        - OPTIONS
+  plugins:
+    - name: request-transformer
+      config:
+        replace:
+          headers:
+            - Authorization:Bearer ${MY_SERVICE_TOKEN}
+```
+
+Examples:
+
+- Stripe: local `/stripe/*` -> upstream `https://api.stripe.com`
+- OpenAI: local `/openai/*` -> upstream `https://api.openai.com`
+- Slack: local `/slack/*` -> upstream `https://slack.com/api`
+
+## Notes About Secrets
+
+- Keep the real `.env` file local and out of version control
+- Do not print tokens in shell history or scripts
+- Do not pass auth headers from the agent side unless a specific upstream requires an additional non-secret header
