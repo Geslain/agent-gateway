@@ -2,6 +2,29 @@ _format_version: "3.0"
 _transform: true
 
 services:
+  - name: n8n-webhook
+    url: ${N8N_WEBHOOK_BASE_URL}
+    routes:
+      - name: n8n-webhook-route
+        paths:
+          - /n8n/webhook
+        strip_path: true
+        preserve_host: false
+        methods:
+          - GET
+          - POST
+          - PUT
+          - PATCH
+          - DELETE
+          - HEAD
+          - OPTIONS
+        plugins:
+          - name: request-transformer
+            config:
+              add:
+                headers:
+                  - X-Telegram-Bot-Api-Secret-Token:${TELEGRAM_WEBHOOK_SECRET}
+
   - name: n8n
     url: ${N8N_BASE_URL}
     routes:
@@ -18,12 +41,12 @@ services:
           - DELETE
           - HEAD
           - OPTIONS
-    plugins:
-      - name: request-transformer
-        config:
-          add:
-            headers:
-              - X-N8N-API-KEY:${N8N_API_KEY}
+        plugins:
+          - name: request-transformer
+            config:
+              add:
+                headers:
+                  - X-N8N-API-KEY:${N8N_API_KEY}
 
   - name: cloudflare
     url: https://api.cloudflare.com/client/v4
@@ -47,6 +70,16 @@ services:
           add:
             headers:
               - Authorization:Bearer ${CLOUDFLARE_API_TOKEN}
+
+  - name: telegram
+    url: https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}
+    routes:
+      - name: telegram-route
+        paths:
+          - /telegram
+        strip_path: true
+        preserve_host: false
+        methods: [GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS]
 
   - name: authentik
     url: ${AUTHENTIK_BASE_URL}

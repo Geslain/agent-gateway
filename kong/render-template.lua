@@ -8,10 +8,13 @@ input:close()
 local defaults = {
   AUTHENTIK_BASE_URL = "https://auth.imacoder.fr/api/v3",
   N8N_BASE_URL = "http://localhost:5678/api/v1",
+  N8N_WEBHOOK_BASE_URL = "http://localhost:5678/webhook",
   NOCODB_BASE_URL = "http://localhost:8081",
   CLOUDFLARE_API_TOKEN = "missing-cloudflare-api-token",
   AUTHENTIK_TOKEN = "missing-authentik-token",
   N8N_API_KEY = "missing-n8n-api-key",
+  TELEGRAM_BOT_TOKEN = "missing-telegram-bot-token",
+  TELEGRAM_WEBHOOK_SECRET = "missing-telegram-webhook-secret",
   NOCODB_API_TOKEN = "missing-nocodb-api-token",
   GROQ_API_KEY = "missing-groq-api-key",
 }
